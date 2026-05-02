@@ -50,7 +50,7 @@
   .tab:hover:not(.active) { background: var(--bg3); }
 
   /* Metric cards */
-  .metrics { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-bottom: 20px; }
+  .metrics { display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px; margin-bottom: 20px; }
   .met { background: var(--bg2); border-radius: var(--rad); padding: 14px 16px; }
   .met-l { font-size: 11px; color: var(--txt3); margin-bottom: 5px; text-transform: uppercase; letter-spacing: .04em; }
   .met-v { font-size: 22px; font-weight: 600; color: var(--txt); }
@@ -174,6 +174,7 @@
   @media (max-width: 800px) {
     .container { padding: 12px; }
     .metrics { grid-template-columns: repeat(2, 1fr); }
+    .met-balance { grid-column: span 2; }
     .sess-grid { grid-template-columns: 1fr 1fr; }
     .dow-grid { grid-template-columns: repeat(3, 1fr); }
     .img-grid { grid-template-columns: repeat(2, 1fr); }
@@ -213,6 +214,14 @@
       <div class="met"><div class="met-l">Win rate</div><div class="met-v" id="m-wr">0%</div><div class="met-s" id="m-wl">0W / 0L</div></div>
       <div class="met"><div class="met-l">Avg win</div><div class="met-v pos" id="m-aw">$0.00</div><div class="met-s">per winning trade</div></div>
       <div class="met"><div class="met-l">Avg loss</div><div class="met-v neg" id="m-al">$0.00</div><div class="met-s">per losing trade</div></div>
+      <div class="met met-balance">
+        <div class="met-l">Account balance</div>
+        <div class="met-v" id="m-bal">$0.00</div>
+        <div class="met-s" id="m-bal-day">Daily P&amp;L: $0.00</div>
+        <div style="margin-top:8px">
+          <input type="number" id="starting-balance" placeholder="Starting balance" step="0.01" style="width:100%;padding:6px 8px;border:0.5px solid var(--bdr);border-radius:var(--rad);font-size:12px;background:var(--bg);color:var(--txt)" onchange="setStartingBalance(this.value)">
+        </div>
+      </div>
     </div>
     <div class="eq-wrap"><span class="eq-lbl">Equity curve</span><canvas id="eq-cv"></canvas></div>
     <div class="frow">
@@ -417,18 +426,18 @@
 
 <script>
 // ─── State ────────────────────────────────────────────────────────────────────
-let trades = [], screenshots = [], calDate = new Date();
+let trades = [], screenshots = [], calDate = new Date(), startingBalance = 0;
 const STORAGE_KEY = 'fxjournal_v2';
 
 // ─── Persistence ──────────────────────────────────────────────────────────────
 function save() {
-  try { localStorage.setItem(STORAGE_KEY, JSON.stringify({ trades, screenshots: screenshots.map(s=>({...s,src:s.src.slice(0,50)!==s.src?s.src:s.src})) })); }
+  try { localStorage.setItem(STORAGE_KEY, JSON.stringify({ trades, screenshots: screenshots.map(s=>({...s,src:s.src.slice(0,50)!==s.src?s.src:s.src})), startingBalance })); }
   catch(e) { console.warn('Storage full, screenshots may not save'); try { localStorage.setItem(STORAGE_KEY, JSON.stringify({trades})); } catch(e2){} }
 }
 function load() {
   try {
     const d = JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null');
-    if (d) { trades = d.trades || []; screenshots = d.screenshots || []; }
+    if (d) { trades = d.trades || []; screenshots = d.screenshots || []; startingBalance = Number(d.startingBalance) || 0; }
   } catch(e) {}
 }
 
@@ -526,6 +535,18 @@ function deleteTrade(id) {
   save(); updateAll();
 }
 
+function setStartingBalance(v) {
+  startingBalance = parseFloat(v) || 0;
+  save();
+  updateMetrics();
+}
+
+function getLatestDayPnl() {
+  if (!trades.length) return 0;
+  const latest = [...trades].sort((a,b)=>new Date(b.date)-new Date(a.date))[0].date.slice(0,10);
+  return trades.filter(t => t.date.slice(0,10) === latest).reduce((sum,t) => sum + t.pnl, 0);
+}
+
 // ─── Update all views ─────────────────────────────────────────────────────────
 function updateAll() {
   updateMetrics(); renderTbl(); drawEquity();
@@ -547,6 +568,14 @@ function updateMetrics() {
   document.getElementById('m-wl').textContent = wins.length + 'W / ' + losses.length + 'L';
   document.getElementById('m-aw').textContent = aw ? '+$' + aw.toFixed(2) : '$0.00';
   document.getElementById('m-al').textContent = al ? '−$' + Math.abs(al).toFixed(2) : '$0.00';
+
+  const balance = startingBalance + tp;
+  const dayPnl = getLatestDayPnl();
+  const bal = document.getElementById('m-bal');
+  bal.textContent = (balance >= 0 ? '$' : '−$') + Math.abs(balance).toFixed(2);
+  bal.className = 'met-v ' + (tp >= 0 ? 'pos' : 'neg');
+  document.getElementById('m-bal-day').textContent = `Daily P&L: ${dayPnl >= 0 ? '+$' : '−$'}${Math.abs(dayPnl).toFixed(2)}`;
+  document.getElementById('starting-balance').value = startingBalance ? startingBalance.toFixed(2) : '';
 }
 
 function updatePairFilter() {
